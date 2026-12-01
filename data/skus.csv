@@ -1,0 +1,11 @@
+sku_id,name,category,unit_cost_usd
+SKU-01,Trail Mix 500g,snacks,2.40
+SKU-02,Granola Bars 12ct,snacks,3.10
+SKU-03,Oat Drink 1L,beverages,1.80
+SKU-04,Cold Brew 750ml,beverages,2.90
+SKU-05,Almond Butter 400g,snacks,4.20
+SKU-06,Shampoo 300ml,personal care,3.60
+SKU-07,Body Wash 500ml,personal care,2.75
+SKU-08,Laundry Detergent 2L,personal care,5.10
+SKU-09,Sparkling Water 12pk,beverages,3.40
+SKU-10,Protein Powder 1kg,snacks,8.50

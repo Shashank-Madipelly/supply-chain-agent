@@ -1,0 +1,13 @@
+lane_id,warehouse_id,channel,cost_per_unit_usd,transit_days
+L-NJ-RET,W-NJ,Retail,0.45,2
+L-NJ-E-C,W-NJ,E-commerce,0.60,2
+L-NJ-WHO,W-NJ,Wholesale,0.35,3
+L-IL-RET,W-IL,Retail,0.40,2
+L-IL-E-C,W-IL,E-commerce,0.55,2
+L-IL-WHO,W-IL,Wholesale,0.30,3
+L-TX-RET,W-TX,Retail,0.42,2
+L-TX-E-C,W-TX,E-commerce,0.58,2
+L-TX-WHO,W-TX,Wholesale,0.32,3
+L-CA-RET,W-CA,Retail,0.48,3
+L-CA-E-C,W-CA,E-commerce,0.62,2
+L-CA-WHO,W-CA,Wholesale,0.38,3

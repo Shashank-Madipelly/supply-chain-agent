@@ -1,0 +1,4 @@
+factory_id,location,capacity_units_per_week,cost_multiplier,lead_time_days
+F-OH,"Columbus, OH",9000,1.00,4
+F-TX,"Dallas, TX",7000,1.08,3
+F-CA,"Fresno, CA",6000,1.15,5

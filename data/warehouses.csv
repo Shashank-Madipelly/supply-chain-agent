@@ -1,0 +1,5 @@
+warehouse_id,location,capacity_units
+W-NJ,"Edison, NJ",40000
+W-IL,"Chicago, IL",35000
+W-TX,"Dallas, TX",30000
+W-CA,"Fresno, CA",30000

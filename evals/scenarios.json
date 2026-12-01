@@ -1,0 +1,114 @@
+[
+  {
+    "description": "No overrides \u2014 the plan as published.",
+    "name": "base_case",
+    "overrides": {}
+  },
+  {
+    "description": "Snack demand 1.6x (viral product moment).",
+    "name": "demand_spike_snacks",
+    "overrides": {
+      "demand_multiplier": {
+        "snacks": 1.6
+      }
+    }
+  },
+  {
+    "description": "Beverage demand 1.5x (summer heatwave).",
+    "name": "demand_spike_beverages",
+    "overrides": {
+      "demand_multiplier": {
+        "beverages": 1.5
+      }
+    }
+  },
+  {
+    "description": "Largest factory (F-OH, Columbus) down \u2014 capacity to zero.",
+    "name": "factory_outage_oh",
+    "overrides": {
+      "factory_outage": [
+        "F-OH"
+      ]
+    }
+  },
+  {
+    "description": "F-TX (Dallas) down \u2014 capacity to zero.",
+    "name": "factory_outage_tx",
+    "overrides": {
+      "factory_outage": [
+        "F-TX"
+      ]
+    }
+  },
+  {
+    "description": "W-NJ -> Retail lane +6 transit days (port congestion) \u2014 on-hand stock goes late.",
+    "name": "lane_delay_nj_retail",
+    "overrides": {
+      "lane_delay_days": {
+        "L-NJ-RET": 6
+      }
+    }
+  },
+  {
+    "description": "All Fresno (W-CA) lanes +5 transit days.",
+    "name": "lane_delay_ca",
+    "overrides": {
+      "lane_delay_days": {
+        "ALL_W-CA": 5
+      }
+    }
+  },
+  {
+    "description": "Edison NJ warehouse emptied (all SKUs).",
+    "name": "stockout_nj",
+    "overrides": {
+      "zero_inventory": {
+        "W-NJ": "ALL_SKUS"
+      }
+    }
+  },
+  {
+    "description": "Protein Powder (SKU-10) on-hand stock zero everywhere.",
+    "name": "stockout_protein",
+    "overrides": {
+      "zero_inventory": {
+        "ALL": [
+          "SKU-10"
+        ]
+      }
+    }
+  },
+  {
+    "description": "All demand 1.4x (holiday peak).",
+    "name": "holiday_surge",
+    "overrides": {
+      "demand_multiplier": {
+        "ALL": 1.4
+      }
+    }
+  },
+  {
+    "description": "Wholesale channel demand 2.0x (bulk buyer).",
+    "name": "wholesale_surge",
+    "overrides": {
+      "demand_multiplier": {
+        "Wholesale": 2.0
+      }
+    }
+  },
+  {
+    "description": "Demand 1.3x + F-CA outage + all W-CA lanes delayed 5 days.",
+    "name": "combined_stress",
+    "overrides": {
+      "demand_multiplier": {
+        "ALL": 1.3
+      },
+      "factory_outage": [
+        "F-CA"
+      ],
+      "lane_delay_days": {
+        "ALL_W-CA": 5
+      }
+    }
+  }
+]
