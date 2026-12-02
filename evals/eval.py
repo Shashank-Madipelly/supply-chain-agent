@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -41,6 +42,27 @@ def evaluate_one(scenario: dict, mode: str, data_dir: str = "data") -> dict:
     agent_latency = time.time() - t0
     agent_score = state["score"]
 
+    # What the LLM itself produced, before the repair path (if any): the
+    # "approval gate:" note in the plan notes is the verdict on the first
+    # plan. The repair node writes "repair: gate failed ..." into the state
+    # notes, which emit_node joins into plan.notes — that is the marker that
+    # the emitted plan is the baseline rebuild. (The Plan.notes="REPAIRED..."
+    # set in repair_node is overwritten by emit_node, so do not match on it.)
+    notes = state["plan"].notes or ""
+    repaired = "repair: gate failed" in notes
+    llm_fallback = "baseline fallback" in notes
+    gate_m = re.search(
+        r"approval gate: valid=(\w+), fill rate ([\d.]+)%, total cost \$([\d,]+\.\d+)",
+        notes,
+    )
+    llm_plan = None
+    if gate_m:
+        llm_plan = {
+            "valid": gate_m.group(1) == "True",
+            "fill": float(gate_m.group(2)) / 100,
+            "cost": float(gate_m.group(3).replace(",", "")),
+        }
+
     t0 = time.time()
     naive = naive_plan(data)
     naive_latency = time.time() - t0
@@ -65,6 +87,9 @@ def evaluate_one(scenario: dict, mode: str, data_dir: str = "data") -> dict:
         "agent_latency_s": round(agent_latency, 2),
         "naive_latency_s": round(naive_latency, 2),
         "violations": agent_score.violations,
+        "repaired": repaired,
+        "llm_fallback": llm_fallback,
+        "llm_plan": llm_plan,
     }
 
 
@@ -86,16 +111,18 @@ def format_table(results: list[dict]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the supply-chain eval suite")
-    parser.add_argument("--llm", action="store_true", help="evaluate the LLM agents (needs OPENAI_API_KEY)")
+    parser.add_argument("--llm", action="store_true", help="evaluate the LLM agents (needs ANTHROPIC_API_KEY or OPENAI_API_KEY)")
     parser.add_argument("--scenario", default=None, help="run one scenario by name")
     parser.add_argument("--data", default="data", help="data directory")
     args = parser.parse_args(argv)
 
     mode = "llm" if args.llm else "baseline"
-    if mode == "llm" and not os.environ.get("OPENAI_API_KEY"):
+    if mode == "llm" and not (
+        os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    ):
         print(
-            "error: LLM mode needs OPENAI_API_KEY in the environment. "
-            "Run without --llm (baseline mode) or export the key first.",
+            "error: LLM mode needs ANTHROPIC_API_KEY or OPENAI_API_KEY in the environment. "
+            "Run without --llm (baseline mode) or export a key first.",
             file=sys.stderr,
         )
         return 1
@@ -127,6 +154,21 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Mean cost saving vs naive: {avg_saving:.1%}")
     print(f"Mean agent fill rate: {avg_fill:.1%}")
     print(f"Agent plans valid: {sum(r['agent_valid'] for r in results)}/{len(results)}")
+    repaired = [r for r in results if r.get("repaired")]
+    fallbacks = [r for r in results if r.get("llm_fallback")]
+    if repaired:
+        print(f"\nScenarios where the gate failed and the repair path rebuilt the plan: {len(repaired)}")
+        for r in repaired:
+            lp = r.get("llm_plan") or {}
+            print(
+                f"  - {r['scenario']}: LLM plan itself cost "
+                f"${lp.get('cost', 0):,.2f}, fill {lp.get('fill', 0):.1%}, "
+                f"valid={lp.get('valid')} (emitted plan is the baseline repair)"
+            )
+    if fallbacks:
+        print(f"\nScenarios with an LLM stage falling back to baseline: {len(fallbacks)}")
+        for r in fallbacks:
+            print(f"  - {r['scenario']}")
     if failures:
         print("\nREGRESSION GATE FAILED:")
         for r in failures:

@@ -1,6 +1,7 @@
 # Baseline mode needs only pydantic + pandas. LangGraph / LangChain are used
 # for the graph and LLM mode; langsmith enables tracing when configured.
 langgraph>=0.6
+langchain-anthropic>=0.3
 langchain-openai>=0.3
 langsmith>=0.4
 pydantic>=2.9

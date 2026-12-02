@@ -38,9 +38,12 @@ demand + inventory + capacities
 Two brains, one interface — both emit the same Pydantic schemas (`src/schemas.py`):
 
 - **Baseline (default):** deterministic heuristics. Runs with no API key.
-- **LLM (`--llm`):** ChatOpenAI with structured output per stage
-  (`gpt-4o-mini` by default, `SUPPLY_CHAIN_MODEL` to change it). Any failure
-  falls back to the baseline for that stage and records it in the plan notes.
+- **LLM (`--llm`):** structured output per stage, provider chosen by
+  `SUPPLY_CHAIN_PROVIDER=anthropic|openai` (default: Anthropic when
+  `ANTHROPIC_API_KEY` is set, else OpenAI). Default models are
+  `claude-sonnet-4-6` and `gpt-4o-mini`; `SUPPLY_CHAIN_MODEL` changes it.
+  Any failure falls back to the baseline for that stage and records it in
+  the plan notes.
 
 Tools the agents call (`src/tools.py`): demand forecast, inventory lookup,
 factory capacity check, lane cost / transit lookup. All tools are pure
@@ -80,8 +83,12 @@ python -m src.graph
 # One scenario (see evals/scenarios.json)
 python -m src.graph --scenario factory_outage_oh
 
-# LLM mode — needs OPENAI_API_KEY; fails with a clear message without it
-export OPENAI_API_KEY=sk-...
+# LLM mode — Claude (default when its key is set) or OpenAI
+export ANTHROPIC_API_KEY=sk-ant-...
+python -m src.graph --llm
+
+# LLM mode — OpenAI instead
+export SUPPLY_CHAIN_PROVIDER=openai OPENAI_API_KEY=sk-...
 python -m src.graph --llm
 
 # Plan as JSON (for piping into other tools)
@@ -116,6 +123,8 @@ SCORE
 lane delays, stockouts, holiday surge, combined stress) and compares the
 agent against a naive baseline that produces at the most expensive factory
 and ships via the most expensive lane. Same simulator scores both.
+
+The table below is **baseline mode** (deterministic heuristics, no LLM).
 
 | scenario | agent cost | naive cost | saving | agent fill | naive fill | agent late | naive late | valid |
 |---|---|---|---|---|---|---|---|---|
@@ -155,6 +164,56 @@ Honest notes on the numbers:
   agent's cost-first ordering leaves that stock for Retail/Wholesale (8
   days). Cost still favours the agent (+1.3%).
 
+## LLM-mode eval (Claude)
+
+`python -m evals.eval --llm` runs the same 12 scenarios through the real
+LangGraph with Claude (`claude-sonnet-4-6`, temperature 0, `max_tokens`
+8192, `anthropic-version` pinned to `2023-06-01`). Run Dec 2, 2026.
+
+**The honest headline: the LLM's own plans failed the approval gate in
+every scenario where they ran, and the repair path emitted the baseline
+plan instead.** The emitted 12-scenario table is therefore identical to
+the baseline table above — the regression gate PASS belongs to the emitted
+(repaired) plans, not to the LLM. Do not quote the 7.5% mean saving as an
+LLM result.
+
+The LLM plans the gate actually scored (final run):
+
+| scenario | LLM plan cost | LLM fill | LLM valid |
+|---|---|---|---|
+| base_case | $151,480.80 | 100.0% | False |
+| demand_spike_snacks | $197,468.71 | 98.9% | False |
+| demand_spike_beverages | $182,009.97 | 88.3% | False |
+| factory_outage_oh | $158,473.74 | 84.1% | False |
+
+The failures are two kinds: under-fill (the beverages and factory-outage
+plans simply do not cover demand) and invalid-at-full-fill (the base-case
+and snacks plans cover demand but violate a constraint — e.g. a factory
+capacity or a stock limit — so the simulator marks them invalid). Earlier
+single runs showed the same pattern with different numbers
+($146,553.88 at 86.6% fill; $148,594.48 at 100% fill, invalid), so the
+LLM is also non-deterministic run to run despite temperature 0.
+
+The remaining 8 scenarios in the final run produced no LLM plan at all:
+the API key hit its monthly usage limit part-way through the eval
+(Anthropic: "You have reached your specified API usage limits. You will
+regain access on 2027-01-01 at 00:00 UTC"), so both LLM stages fell back
+instantly and the baseline ran instead (~1.4 s per scenario). No further
+LLM runs are possible on this key until that date unless the limit is
+raised in the Anthropic console.
+
+What this proves, and what it does not:
+
+- It proves the **gate + repair design works**: a plausible-looking but
+  invalid LLM plan never ships — it is caught, rebuilt deterministically,
+  and the failure is recorded in the plan notes. That is the point of the
+  approval gate.
+- It does **not** prove the LLM can plan this supply chain unaided. The
+  next step is a self-verification pass: have each agent check its own
+  totals (produced = net need; shipped = demand; no capacity or stock
+  exceeded) before emitting, or add a validator node that retries an
+  invalid plan instead of going straight to repair.
+
 ## What it proves
 
 - Multi-agent orchestration with LangGraph: Planner → Placement → Logistics
@@ -170,10 +229,16 @@ Honest notes on the numbers:
 
 ## What's next
 
+- LLM self-verification before the gate: have each agent check its own
+  totals (produced = net need; shipped = demand; no capacity or stock
+  exceeded) and retry once on failure, instead of going straight to the
+  baseline repair — the Dec 2 LLM eval showed the LLM's own plans failing
+  the gate in every scenario where they ran.
 - Lateness-aware lane scoring that distinguishes on-hand from produced stock
   instead of using worst-case lead time.
 - Swap the LLM for a self-hosted model (the `_llm()` factory is the only
-  place that knows about OpenAI).
+  place that knows about a provider; it already supports Anthropic and
+  OpenAI behind `SUPPLY_CHAIN_PROVIDER`).
 - Real ERP data in place of the synthetic CSVs (same schemas, same tools).
 - A human-approval step before POs/TOs are emitted (currently the gate
   approves automatically when the plan is valid and fill rate ≥ 95%).

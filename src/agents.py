@@ -2,8 +2,11 @@
 
 Two brains, one interface:
   * baseline (deterministic heuristics) — runs with no API key, always valid.
-  * LLM (ChatOpenAI, structured output) — used when OPENAI_API_KEY is set;
-    any failure falls back to baseline and says so in the plan notes.
+  * LLM (structured output) — used when an API key is set; any failure falls
+    back to baseline and says so in the plan notes. Provider is chosen with
+    SUPPLY_CHAIN_PROVIDER=anthropic|openai and defaults to Anthropic when
+    ANTHROPIC_API_KEY is set, otherwise OpenAI. Model via SUPPLY_CHAIN_MODEL
+    (default claude-sonnet-4-6 for Anthropic, gpt-4o-mini for OpenAI).
 
 Both produce the same Pydantic schemas, so the graph, the approval gate and
 the simulator never know which brain was used.
@@ -16,7 +19,25 @@ import time
 from src.schemas import LogisticsPlan, Plan, ProductionOrder, ProductionPlan, TransferOrder
 from src.tools import FACTORY_WAREHOUSE, SupplyData, check_capacity, lane_cost
 
-LLM_MODEL = os.environ.get("SUPPLY_CHAIN_MODEL", "gpt-4o-mini")
+
+def _llm_provider() -> str:
+    """Which LLM provider to use: explicit env, else Anthropic if its key is set."""
+    provider = os.environ.get("SUPPLY_CHAIN_PROVIDER", "").lower()
+    if provider in ("anthropic", "openai"):
+        return provider
+    return "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "openai"
+
+
+def _llm_model(provider: str) -> str:
+    """Model id: explicit env, else the per-provider default."""
+    if os.environ.get("SUPPLY_CHAIN_MODEL"):
+        return os.environ["SUPPLY_CHAIN_MODEL"]
+    return "claude-sonnet-4-6" if provider == "anthropic" else "gpt-4o-mini"
+
+
+def _llm_desc() -> str:
+    provider = _llm_provider()
+    return f"{provider}/{_llm_model(provider)}"
 
 
 class LLMUnavailableError(RuntimeError):
@@ -263,6 +284,35 @@ def _data_summary(data: SupplyData) -> str:
 
 def _llm() -> object:
     """Build the chat model, or raise a clear error if no key is configured."""
+    provider = _llm_provider()
+    if provider == "anthropic":
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            raise LLMUnavailableError(
+                "LLM mode needs ANTHROPIC_API_KEY in the environment. "
+                "Run without --llm (baseline mode) or export the key first."
+            )
+        from anthropic import Anthropic, omit
+        from langchain_anthropic import ChatAnthropic
+
+        # The installed Anthropic SDK sends the key as `Authorization: Bearer`,
+        # but this environment only honours the key in the `X-Api-Key` header,
+        # so send it there and drop the Bearer header. (A plain ChatAnthropic
+        # gets a 401 "Invalid bearer" here.) The SDK's default API version
+        # (2026-10-21) rejects `temperature`, so pin 2023-06-01, which
+        # accepts temperature=0 and keeps runs deterministic.
+        client = Anthropic(
+            api_key=key,
+            default_headers={
+                "X-Api-Key": key,
+                "Authorization": omit,
+                "anthropic-version": "2023-06-01",
+            },
+        )
+        # Generous output cap: the logistics plan is 60 transfer orders of JSON.
+        return ChatAnthropic(
+            model=_llm_model(provider), temperature=0, max_tokens=8192, client=client
+        )
     if not os.environ.get("OPENAI_API_KEY"):
         raise LLMUnavailableError(
             "LLM mode needs OPENAI_API_KEY in the environment. "
@@ -270,7 +320,7 @@ def _llm() -> object:
         )
     from langchain_openai import ChatOpenAI
 
-    return ChatOpenAI(model=LLM_MODEL, temperature=0)
+    return ChatOpenAI(model=_llm_model(provider), temperature=0)
 
 
 def llm_production_plan(data: SupplyData) -> ProductionPlan:
@@ -290,7 +340,7 @@ def llm_production_plan(data: SupplyData) -> ProductionPlan:
         result = llm.with_structured_output(ProductionPlan).invoke(prompt)
     except Exception as exc:  # noqa: BLE001 - fall back, never crash the run
         raise LLMUnavailableError(f"LLM production planning failed: {exc}") from exc
-    result.notes = (result.notes + f" [llm {time.time() - t0:.1f}s]").strip()
+    result.notes = (result.notes + f" [{_llm_desc()} {time.time() - t0:.1f}s]").strip()
     return result
 
 
@@ -335,5 +385,5 @@ def llm_logistics_plan(data: SupplyData, prod: ProductionPlan) -> LogisticsPlan:
         result = llm.with_structured_output(LogisticsPlan).invoke(prompt)
     except Exception as exc:  # noqa: BLE001 - fall back, never crash the run
         raise LLMUnavailableError(f"LLM logistics planning failed: {exc}") from exc
-    result.notes = (result.notes + f" [llm {time.time() - t0:.1f}s]").strip()
+    result.notes = (result.notes + f" [{_llm_desc()} {time.time() - t0:.1f}s]").strip()
     return result

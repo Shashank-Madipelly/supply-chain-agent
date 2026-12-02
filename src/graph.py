@@ -2,8 +2,9 @@
 
 Two modes:
   * baseline (default) — deterministic heuristics, no API key, always runs.
-  * llm (--llm) — ChatOpenAI with structured output per stage; any failure
-    falls back to the baseline for that stage and records it in the notes.
+  * llm (--llm) — structured output per stage (ChatAnthropic by default when
+    ANTHROPIC_API_KEY is set, else ChatOpenAI); any failure falls back to the
+    baseline for that stage and records it in the notes.
 
 The approval gate scores the plan with the simulator. A valid plan with
 fill rate >= 0.95 is emitted. Anything else goes to `repair`, which rebuilds
@@ -133,7 +134,12 @@ def build_graph(data: SupplyData):
 
     def emit_node(state: AgentState) -> AgentState:
         plan = state["plan"]
+        existing = plan.notes
         plan.notes = "; ".join(state.get("notes", []))
+        if existing and existing not in plan.notes:
+            # Keep the repair marker: repair_node sets it, and it matters
+            # that a reader of the emitted plan can see a repair happened.
+            plan.notes = plan.notes + "; " + existing
         state["plan"] = plan
         return state
 
@@ -163,10 +169,12 @@ def run(mode: str = "baseline", scenario: dict | None = None, data_dir: str = "d
     data = load_data(data_dir)
     if scenario:
         data = apply_scenario(data, scenario)
-    if mode == "llm" and not os.environ.get("OPENAI_API_KEY"):
+    if mode == "llm" and not (
+        os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    ):
         raise LLMUnavailableError(
-            "LLM mode needs OPENAI_API_KEY in the environment. "
-            "Run without --llm (baseline mode) or export the key first."
+            "LLM mode needs ANTHROPIC_API_KEY or OPENAI_API_KEY in the environment. "
+            "Run without --llm (baseline mode) or export a key first."
         )
     app = build_graph(data)
     state: AgentState = {
@@ -218,7 +226,7 @@ def format_trace(state: AgentState) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Mini-Agnes supply-chain agent")
-    parser.add_argument("--llm", action="store_true", help="use the LLM agents (needs OPENAI_API_KEY)")
+    parser.add_argument("--llm", action="store_true", help="use the LLM agents (needs ANTHROPIC_API_KEY or OPENAI_API_KEY)")
     parser.add_argument("--scenario", default=None, help="scenario name from evals/scenarios.json")
     parser.add_argument("--data", default="data", help="data directory")
     parser.add_argument("--json", action="store_true", help="print the plan as JSON")
